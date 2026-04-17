@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+venv/
+.env
+uploads/
+outputs/
+*.mp4
+node_modules/
+.vercel/
+scripts/tripcut-backend/bgm/*.mp3
