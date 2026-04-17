@@ -1,130 +1,177 @@
-# TripCut — AI 自动剪辑短视频
+# TripCut — AI Auto-Edit Short Videos
 
-> 上传多段产品素材 → AI 识别内容 + 生成脚本 + 口播 + 字幕 + BGM → 2 分钟输出完整短视频
+> Upload raw product clips → AI generates script + voiceover + subtitles + BGM → Full video in 2 minutes
 
-[![Cost](https://img.shields.io/badge/cost-¥0.06%2Fvideo-brightgreen)](.)
+[中文文档](README_CN.md)
+
+[![Cost](https://img.shields.io/badge/cost-$0.008%2Fvideo-brightgreen)](.)
 [![Speed](https://img.shields.io/badge/speed-2min%20for%2010%20clips-blue)](.)
 [![License](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-## 特性
+## What It Does
 
-- 🎬 **全自动**：上传素材 → 成片，中间可编辑脚本
-- 🗣️ **AI 口播**：Edge TTS 生成自然语音，TTS 驱动视频时长
-- 📝 **智能字幕**：自动烧录，滑入动效，CTA 特效
-- 🎵 **AI 选曲**：DeepSeek 根据内容匹配 BGM + 智能 ducking
-- 🔍 **产品识别**：豆包 Vision 看截图识别产品（10/10 准确率）
-- ✍️ **连贯文案**：DeepSeek 写口语化口播（去 AI 感）
-- 💰 **极低成本**：¥0.06/次（豆包 + DeepSeek + 免费 TTS）
-- 🏠 **本地运行**：数据不上传云端
+TripCut takes multiple raw product video clips and automatically produces a polished short video ready for TikTok/Douyin/Instagram, complete with:
 
-## 快速开始
+- 🗣️ **AI voiceover** — natural Chinese TTS, duration-driven editing
+- 📝 **Subtitles** — auto-burned with slide-in animation and CTA effects
+- 🎵 **BGM** — AI-selected music with smart ducking during voiceover
+- 🔍 **Product recognition** — Doubao Vision identifies what's in each clip
+- ✍️ **Script writing** — DeepSeek generates natural, conversational copy
 
-### 1. 安装依赖
+## Cost Breakdown
+
+| Component | Model | Cost per video |
+|-----------|-------|---------------|
+| Product recognition | Doubao Vision | $0.0076 |
+| Script writing | DeepSeek | $0.0008 |
+| Voiceover | Edge TTS | Free |
+| BGM selection | DeepSeek | ~$0.0001 |
+| Video rendering | FFmpeg | Free |
+| **Total** | | **~$0.008** |
+
+Compare: Claude Sonnet for the same task costs ~$0.26/video (32x more expensive).
+
+## Quick Start
+
+### Prerequisites
+
+- FFmpeg installed (`brew install ffmpeg` or system package manager)
+- Python 3.11+
+- [Doubao API Key](https://console.volcengine.com/ark) (vision model)
+- [DeepSeek API Key](https://platform.deepseek.com) (script writing)
+
+### Installation
 
 ```bash
-# 系统依赖
-brew install ffmpeg  # macOS
-# apt install ffmpeg  # Ubuntu
-
-# Python 依赖
 cd scripts/tripcut-backend
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. 配置 API Keys
+### Configuration
 
 ```bash
 cp .env.example .env
+# Edit .env with your API keys
 ```
 
-需要两个 key：
-- **豆包 API Key**：https://console.volcengine.com/ark → 创建 Doubao-1.5-vision-pro endpoint
-- **DeepSeek API Key**：https://platform.deepseek.com
+### Run
 
-### 3. 启动后端
-
+**Start the backend:**
 ```bash
 source venv/bin/activate
 export $(cat .env | xargs)
 python -m uvicorn app.main:app --port 8000
 ```
 
-### 4. 生成视频
-
-**CLI 方式：**
+**Generate via CLI:**
 ```bash
 python scripts/generate.py \
-  --videos video1.mp4 video2.mp4 video3.mp4 \
-  --description "家居好物分享：粉色哑铃、充电宝、Kindle" \
-  --output my_video.mp4
+  --videos clip1.mp4 clip2.mp4 clip3.mp4 \
+  --description "Home goods haul: pink dumbbells, power bank, Kindle" \
+  --output output.mp4
 ```
 
-**API 方式：**
+**Generate via API:**
 ```bash
-# 创建项目
+# Create project
 PID=$(curl -s -X POST http://localhost:8000/api/projects \
   -H "Content-Type: application/json" \
   -d '{"style":"cinematic","target_duration":50}' | jq -r '.project_id')
 
-# 上传素材
-curl -X POST "http://localhost:8000/api/projects/$PID/clips" -F "file=@video1.mp4"
-curl -X POST "http://localhost:8000/api/projects/$PID/clips" -F "file=@video2.mp4"
+# Upload clips
+for f in clip*.mp4; do
+  curl -X POST "http://localhost:8000/api/projects/$PID/clips" -F "file=@$f"
+done
 
-# AI 分析生成脚本
+# AI analyze + generate script
 curl -X POST "http://localhost:8000/api/projects/$PID/analyze" \
   -H "Content-Type: application/json" \
-  -d '{"description":"好物分享"}'
+  -d '{"description":"Product showcase video"}'
 
-# 生成视频（用返回的脚本，可编辑后再提交）
+# Generate (with confirmed/edited script)
 curl -X POST "http://localhost:8000/api/projects/$PID/generate" \
-  -H "Content-Type: application/json" \
-  -d '{"clips":[...]}'
+  -H "Content-Type: application/json" -d '{"clips":[...]}'
 
-# 下载
+# Download
 curl -o output.mp4 "http://localhost:8000/api/projects/$PID/download"
 ```
 
-## 架构
+## Architecture
 
 ```
-素材视频
-  ↓
-豆包 Vision 识别产品（16s）
-  ↓
-DeepSeek 写口播脚本（23s）
-  ↓
-用户确认/编辑脚本
-  ↓
-Edge TTS 生成口播 → 按口播时长裁剪视频
-  ↓
-Pillow 烧字幕（按段独立烧录）
-  ↓
-FFmpeg 拼接 → BGM 混音（AI 选曲 + ducking）
-  ↓
-输出成片（~45s 生成）
+Raw video clips
+    ↓
+Doubao Vision — identify products in each clip (16s)
+    ↓
+DeepSeek — write voiceover script (23s)
+    ↓
+User confirms / edits script
+    ↓
+Edge TTS — generate voiceover → clip duration = TTS duration + buffer
+    ↓
+Pillow — burn subtitles per-clip (slide-in animation)
+    ↓
+FFmpeg — concatenate → mix BGM (AI-selected, with ducking)
+    ↓
+Final video (~45s total generation time)
 ```
 
-## 模型分工
+## Key Design Decisions
 
-| 任务 | 模型 | 成本 | 速度 |
-|------|------|------|------|
-| 产品识别 | 豆包 Vision | ¥0.055 | 16s |
-| 脚本写作 | DeepSeek | ¥0.006 | 23s |
-| 口播 | Edge TTS | 免费 | 10s |
-| BGM 选曲 | DeepSeek | ~¥0.001 | 2s |
-| 视频渲染 | FFmpeg | 免费 | 10s |
-| **总计** | | **¥0.06** | **~45s** |
+1. **TTS-driven duration** — Generate voiceover first, then trim each clip to match. No awkward speedups or cutoffs.
+2. **Per-clip subtitle burning** — Subtitles are burned onto each segment before concatenation. This avoids cumulative time drift that causes subtitles to disappear in later segments.
+3. **No video stretching** — Same resolution: stream copy. Different resolution: blurred background fill.
+4. **Model specialization** — Doubao for vision (fast + accurate), DeepSeek for copywriting (natural Chinese), Edge TTS for voice (free).
+5. **Zero overlap** — Each voiceover segment must finish within its corresponding clip boundary.
 
-## 开发经历
+## API Reference
 
-这个项目在一个周末（2 天）从零做到可用产品。完整开发记录见 [BUILD_LOG.md](BUILD_LOG.md)。
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/projects` | POST | Create project |
+| `/api/projects/{pid}/clips` | POST | Upload clip (multipart) |
+| `/api/projects/{pid}/analyze` | POST | AI analyze + generate script |
+| `/api/projects/{pid}/validate` | POST | Validate script text lengths |
+| `/api/projects/{pid}/script` | GET/PUT | Get or update script |
+| `/api/projects/{pid}/generate` | POST | Generate final video |
+| `/api/projects/{pid}/download` | GET | Download video |
+| `/api/projects/{pid}/status` | GET | Check status |
+| `/api/bgm` | GET | List available BGM tracks |
 
-## 作为 OpenClaw Skill 使用
+## Project Structure
 
-将此目录放到 `~/.openclaw/skills/tripcut/`，然后对 OpenClaw 说：
+```
+scripts/tripcut-backend/
+├── app/
+│   ├── api/routes.py            — API routes (thin layer)
+│   ├── services/
+│   │   ├── script_writer.py     — Doubao vision + DeepSeek copywriting
+│   │   ├── video_generator.py   — Orchestrator (trim → subtitle → concat → BGM → voiceover)
+│   │   ├── subtitle_burner.py   — Single entry point for subtitle burning
+│   │   ├── text_overlay.py      — Pillow text rendering
+│   │   ├── text_effects.py      — Text effects (outline/shadow/glow/neon/pill)
+│   │   ├── voiceover.py         — Edge TTS generation
+│   │   ├── bgm_matcher.py       — AI BGM selection
+│   │   └── renderer.py          — FFmpeg trim/concat/mix
+│   └── main.py
+├── bgm/                         — BGM music files (download separately)
+├── requirements.txt
+└── .env.example
+```
 
-> "帮我把这几段视频剪成一个好物分享短视频"
+## Build Story
+
+This project was built in a single weekend (2 days). Full development log: [BUILD_LOG.md](BUILD_LOG.md)
+
+- **Day 1**: First working video with voiceover, subtitles, and BGM
+- **Day 2**: Model selection (31x cost reduction), code refactoring, 13 quality improvements
+
+## Using as an OpenClaw Skill
+
+Place this directory at `~/.openclaw/skills/tripcut/` and tell OpenClaw:
+
+> "Help me edit these video clips into a product showcase"
 
 ## License
 
